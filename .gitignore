@@ -1,0 +1,38 @@
+
+# Python environments
+venv/
+venv312/
+backend/venv/
+backend/venv312/
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Secret files
+.env
+.env.*
+!.env.example
+
+# Frontend dependencies
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# Generated audio
+*.mp3
+*.wav
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Editor files
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Runtime audio storage
+backend/storage/
