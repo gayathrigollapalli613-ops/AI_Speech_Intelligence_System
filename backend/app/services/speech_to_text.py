@@ -9,7 +9,12 @@ from sarvamai import SarvamAI
 from pydub import AudioSegment
 
 
-# Load Faster-Whisper only when required
+# Faster-Whisper is enabled only for local development.
+# On Render, leave USE_LOCAL_WHISPER=false.
+USE_LOCAL_WHISPER = (
+    os.getenv("USE_LOCAL_WHISPER", "false").lower() == "true"
+)
+
 model = None
 
 
@@ -30,8 +35,9 @@ def get_whisper_model():
     return model
 
 
-# Languages handled by Google Speech Recognition first
+# Google Speech Recognition language codes
 GOOGLE_LANGUAGES = {
+    "en": "en-US",
     "hi": "hi-IN",
     "te": "te-IN",
     "ta": "ta-IN",
@@ -39,7 +45,7 @@ GOOGLE_LANGUAGES = {
 }
 
 
-# Languages supported by Sarvam fallback
+# Sarvam fallback languages
 SARVAM_LANGUAGES = {
     "te": "te-IN",
     "ta": "ta-IN",
@@ -108,8 +114,6 @@ def transcribe_google(audio_path: str, language_code: str):
     recognizer = sr.Recognizer()
 
     audio = AudioSegment.from_file(audio_path)
-
-    # Prepare audio in mono, 16 kHz WAV format
     audio = audio.set_channels(1).set_frame_rate(16000)
 
     chunk_duration = 25 * 1000
@@ -138,7 +142,7 @@ def transcribe_google(audio_path: str, language_code: str):
             chunk.export(chunk_path, format="wav")
 
             print(
-                f"Processing Google audio chunk {chunk_number}: "
+                f"Processing Google chunk {chunk_number}: "
                 f"{start / 1000:.1f}s - {end / 1000:.1f}s"
             )
 
@@ -210,7 +214,7 @@ def transcribe_sarvam(audio_path: str, language_code: str):
             chunk.export(chunk_path, format="wav")
 
             print(
-                f"Processing Sarvam audio chunk {chunk_number}: "
+                f"Processing Sarvam chunk {chunk_number}: "
                 f"{start / 1000:.1f}s - {end / 1000:.1f}s"
             )
 
@@ -225,10 +229,13 @@ def transcribe_sarvam(audio_path: str, language_code: str):
 
             transcript = response.transcript
 
+            if not transcript or not transcript.strip():
+                raise ValueError("Sarvam returned an empty transcription")
+
             transcriptions.append(transcript)
 
             print(
-                f"SARVAM {language_code} RAW TRANSCRIPT:",
+                f"SARVAM {language_code} TRANSCRIPT:",
                 repr(transcript)
             )
 
@@ -237,18 +244,19 @@ def transcribe_sarvam(audio_path: str, language_code: str):
             if end >= len(audio):
                 break
 
-    return merge_transcriptions(transcriptions)
+    final_transcription = merge_transcriptions(transcriptions)
+
+    if not final_transcription.strip():
+        raise ValueError("Sarvam returned no usable transcription")
+
+    return final_transcription
 
 
-def transcribe_audio(
-    audio_path: str,
-    selected_language: str = "auto"
-):
+def transcribe_local(audio_path: str, selected_language: str):
+    """Local transcription using Faster-Whisper and existing fallbacks."""
 
-    # Load Whisper only when transcription is requested
     whisper_model = get_whisper_model()
 
-    # Detect language using Faster-Whisper
     whisper_language = (
         None if selected_language == "auto"
         else selected_language
@@ -269,93 +277,139 @@ def transcribe_audio(
         else info.language
     )
 
-    # Hindi, Telugu, Tamil and Kannada:
-    # Google Speech Recognition first
-    if detected_language in GOOGLE_LANGUAGES:
+    whisper_transcription = " ".join(
+        segment.text.strip() for segment in segments
+    )
 
-        google_language_code = GOOGLE_LANGUAGES[
-            detected_language
-        ]
+    if detected_language in GOOGLE_LANGUAGES and detected_language != "en":
 
         try:
-            print(
-                f"Trying Google Speech Recognition for "
-                f"{google_language_code}"
-            )
-
             transcription = transcribe_google(
                 audio_path,
-                google_language_code
+                GOOGLE_LANGUAGES[detected_language]
             )
-
-            print("Google Speech Recognition successful")
 
         except Exception as google_error:
 
-            print(
-                "Google STT failed:",
-                type(google_error).__name__,
-                repr(google_error)
-            )
+            print("Google STT failed:", repr(google_error))
 
-            # Telugu, Tamil and Kannada:
-            # Sarvam AI is the second fallback
             if detected_language in SARVAM_LANGUAGES:
-
-                sarvam_language_code = SARVAM_LANGUAGES[
-                    detected_language
-                ]
-
-                print("Trying Sarvam AI as fallback")
 
                 try:
                     transcription = transcribe_sarvam(
                         audio_path,
-                        sarvam_language_code
+                        SARVAM_LANGUAGES[detected_language]
                     )
-
-                    print("Sarvam AI fallback successful")
 
                 except Exception as sarvam_error:
-
-                    print(
-                        "Sarvam STT also failed:",
-                        type(sarvam_error).__name__,
-                        repr(sarvam_error)
-                    )
-
-                    traceback.print_exc()
-
-                    print(
-                        "Using Faster-Whisper as final fallback"
-                    )
-
-                    transcription = " ".join(
-                        segment.text.strip()
-                        for segment in segments
-                    )
+                    print("Sarvam STT failed:", repr(sarvam_error))
+                    transcription = whisper_transcription
 
             else:
-                # Hindi: Google failed, use Faster-Whisper
-                print(
-                    "Using Faster-Whisper as Hindi fallback"
-                )
-
-                transcription = " ".join(
-                    segment.text.strip()
-                    for segment in segments
-                )
+                transcription = whisper_transcription
 
     else:
-
-        # English and other languages use Faster-Whisper
-        transcription = " ".join(
-            segment.text.strip()
-            for segment in segments
-        )
+        transcription = whisper_transcription
 
     return {
         "detected_language": detected_language,
         "language_probability": info.language_probability,
+        "transcription": transcription
+    }
+
+
+def transcribe_audio(
+    audio_path: str,
+    selected_language: str = "auto"
+):
+    """
+    Render: Google first, Sarvam fallback for Telugu/Tamil/Kannada.
+    Local: Faster-Whisper remains available.
+    """
+
+    # LOCAL MODE: retain Faster-Whisper
+    if USE_LOCAL_WHISPER:
+
+        print("Running LOCAL transcription mode")
+
+        return transcribe_local(
+            audio_path,
+            selected_language
+        )
+
+    # CLOUD MODE: never load Faster-Whisper
+    print("Running CLOUD transcription mode")
+
+    if selected_language == "auto":
+        raise ValueError(
+            "Please select a language instead of Auto Detect "
+            "when using the deployed application."
+        )
+
+    if selected_language not in GOOGLE_LANGUAGES:
+        raise ValueError(
+            f"Unsupported language: {selected_language}"
+        )
+
+    detected_language = selected_language
+    google_language_code = GOOGLE_LANGUAGES[detected_language]
+
+    try:
+        print(
+            f"Trying Google Speech Recognition: "
+            f"{google_language_code}"
+        )
+
+        transcription = transcribe_google(
+            audio_path,
+            google_language_code
+        )
+
+        print("Google Speech Recognition successful")
+
+    except Exception as google_error:
+
+        print(
+            "Google STT failed:",
+            type(google_error).__name__,
+            repr(google_error)
+        )
+
+        # Sarvam is used only for Telugu, Tamil and Kannada.
+        if detected_language in SARVAM_LANGUAGES:
+
+            print("Trying Sarvam AI fallback")
+
+            try:
+                transcription = transcribe_sarvam(
+                    audio_path,
+                    SARVAM_LANGUAGES[detected_language]
+                )
+
+                print("Sarvam AI fallback successful")
+
+            except Exception as sarvam_error:
+
+                print(
+                    "Sarvam STT also failed:",
+                    type(sarvam_error).__name__,
+                    repr(sarvam_error)
+                )
+
+                traceback.print_exc()
+
+                raise RuntimeError(
+                    "Both Google and Sarvam transcription failed."
+                ) from sarvam_error
+
+        else:
+            raise RuntimeError(
+                "Google Speech Recognition failed. "
+                "No fallback is configured for this language."
+            ) from google_error
+
+    return {
+        "detected_language": detected_language,
+        "language_probability": None,
         "transcription": transcription
     }
