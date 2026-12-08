@@ -5,25 +5,37 @@ import traceback
 from pathlib import Path
 
 import speech_recognition as sr
-from faster_whisper import WhisperModel
 from sarvamai import SarvamAI
 from pydub import AudioSegment
 
 
-# Load Faster-Whisper for English and fallback
-model = WhisperModel(
-    "small",
-    device="cpu",
-    compute_type="int8"
-)
+# Load Faster-Whisper only when required
+model = None
+
+
+def get_whisper_model():
+    global model
+
+    if model is None:
+        print("Loading Faster-Whisper model...")
+
+        from faster_whisper import WhisperModel
+
+        model = WhisperModel(
+            "small",
+            device="cpu",
+            compute_type="int8"
+        )
+
+    return model
 
 
 # Languages handled by Google Speech Recognition first
 GOOGLE_LANGUAGES = {
-    "hi": "hi-IN",  # Hindi
-    "te": "te-IN",  # Telugu
-    "ta": "ta-IN",  # Tamil
-    "kn": "kn-IN",  # Kannada
+    "hi": "hi-IN",
+    "te": "te-IN",
+    "ta": "ta-IN",
+    "kn": "kn-IN",
 }
 
 
@@ -36,7 +48,7 @@ SARVAM_LANGUAGES = {
 
 
 def get_sarvam_api_key():
-    """Read Sarvam API key from backend/.env."""
+    """Read Sarvam API key from environment or backend/.env."""
 
     api_key = os.getenv("SARVAM_API_KEY")
 
@@ -60,7 +72,7 @@ def get_sarvam_api_key():
 
     if not api_key:
         raise ValueError(
-            "SARVAM_API_KEY not found in backend/.env"
+            "SARVAM_API_KEY not found in environment or backend/.env"
         )
 
     return api_key
@@ -233,13 +245,16 @@ def transcribe_audio(
     selected_language: str = "auto"
 ):
 
+    # Load Whisper only when transcription is requested
+    whisper_model = get_whisper_model()
+
     # Detect language using Faster-Whisper
     whisper_language = (
         None if selected_language == "auto"
         else selected_language
     )
 
-    segments, info = model.transcribe(
+    segments, info = whisper_model.transcribe(
         audio_path,
         language=whisper_language,
         beam_size=5,
