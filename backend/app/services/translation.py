@@ -1,15 +1,15 @@
 
-from deep_translator import MyMemoryTranslator
-import textwrap
+import os
+from google import genai
 
 
 LANGUAGE_MAP = {
-    "en": "english",
-    "te": "telugu",
-    "hi": "hindi",
-    "ta": "tamil india",
-    "kn": "kannada",
-    "ml": "malayalam"
+    "en": "English",
+    "te": "Telugu",
+    "hi": "Hindi",
+    "ta": "Tamil",
+    "kn": "Kannada",
+    "ml": "Malayalam"
 }
 
 
@@ -18,8 +18,13 @@ def translate_text(
     source_language: str,
     target_language: str
 ):
-    if not text.strip():
+    if not text or not text.strip():
         raise ValueError("Text cannot be empty")
+
+    api_key = os.getenv("GEMINI_API_KEY")
+
+    if not api_key:
+        raise ValueError("GEMINI_API_KEY is not configured")
 
     source = LANGUAGE_MAP.get(
         source_language,
@@ -31,26 +36,45 @@ def translate_text(
         target_language
     )
 
-    # Split long text into smaller chunks
-    chunks = textwrap.wrap(
-        text,
-        width=450,
-        break_long_words=False,
-        break_on_hyphens=False
-    )
+    if source_language == target_language:
+        translated_text = text.strip()
+    else:
+        client = genai.Client(api_key=api_key)
 
-    translated_chunks = []
+        try:
+            prompt = f"""
+You are a professional multilingual translator.
 
-    translator = MyMemoryTranslator(
-        source=source,
-        target=target
-    )
+Translate the following text from {source} to {target}.
 
-    for chunk in chunks:
-        translated_part = translator.translate(chunk)
-        translated_chunks.append(translated_part)
+Instructions:
+- Preserve the original meaning.
+- Use natural and grammatically correct {target}.
+- Do not summarize or explain.
+- Do not add extra information.
+- Return only the translated text.
 
-    translated_text = " ".join(translated_chunks)
+Text:
+{text}
+"""
+
+            response = client.models.generate_content(
+                model=os.getenv(
+                    "GEMINI_MODEL",
+                    "gemini-3.8-flash"
+                ),
+                contents=prompt
+            )
+
+            translated_text = (response.text or "").strip()
+
+            if not translated_text:
+                raise ValueError(
+                    "Gemini returned an empty translation"
+                )
+
+        finally:
+            client.close()
 
     return {
         "original_text": text,
