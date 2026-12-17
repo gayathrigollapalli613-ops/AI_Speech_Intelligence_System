@@ -44,9 +44,6 @@ function Dashboard() {
               Welcome to AI Speech Intelligence System
             </h1>
 
-            <p className="text-slate-300 text-lg md:text-xl font-semibold mt-1">
-              Your intelligent workspace for multilingual speech conversion.
-            </p>
           </div>
 
           <div className="hidden sm:flex shrink-0 items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-4 py-2">
@@ -249,58 +246,50 @@ function Dashboard() {
           </div>
         </section>
 
+        
         {/* Supported Languages */}
-        <section className="shrink-0 relative overflow-hidden rounded-2xl border border-cyan-400/20 bg-[#101f35] px-3 py-2 md:px-4 md:py-2.5">
+        <section className="shrink-0 relative overflow-hidden rounded-2xl border border-cyan-400/20 bg-[#101f35] px-3 py-2">
 
           <div className="relative z-10">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-cyan-400/15 flex items-center justify-center text-cyan-300">
-                  <Globe2 size={18} />
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-cyan-400/15 flex items-center justify-center text-cyan-300">
+                  <Globe2 size={16} />
                 </div>
 
                 <div>
-                  <h2 className="text-2xl font-bold">
+                  <h2 className="text-2xl font-extrabold">
                     Supported Languages
                   </h2>
-                  <p className="text-lg text-slate-300">
-                    Choose your preferred language
-                  </p>
                 </div>
               </div>
 
-              <Languages size={19} className="text-cyan-300" />
+              <Languages size={17} className="text-cyan-300" />
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
               {languages.map((language) => (
                 <button
                   key={language.code}
                   type="button"
                   onClick={() => setSelectedLang(language.name)}
                   aria-pressed={selectedLang === language.name}
-                  className={`rounded-lg border px-2 py-1.5 text-center transition-all duration-300 hover:-translate-y-0.5 ${
+                  style={{ height: "64px", minHeight: "64px" }}
+                  className={`rounded-xl border px-3 py-2 text-center flex flex-col items-center justify-center leading-tight transition-all duration-300 hover:-translate-y-0.5 ${
                     selectedLang === language.name
                       ? "border-cyan-300 bg-cyan-400/20 text-cyan-100 ring-1 ring-cyan-300/50 shadow-lg shadow-cyan-400/10"
                       : "border-slate-700 bg-[#0b192b] text-slate-300 hover:border-cyan-400/60 hover:bg-cyan-400/5"
                   }`}
                 >
-                  <span className="block text-lg">
-                    {language.flag}
-                  </span>
-
-                  <span className="block text-base font-extrabold">
-                    {language.name}
-                  </span>
-
-                  <span className="block text-lg font-semibold text-slate-400 mt-0.5">
+                  <span className="block text-base font-extrabold">{language.name}</span>
+                  <span className="block text-sm font-semibold text-slate-400">
                     {language.code}
                   </span>
                 </button>
               ))}
             </div>
 
-            <p className="mt-2.5 text-base md:text-lg font-black tracking-tight text-cyan-200">
+            <p className="mt-2 text-sm md:text-base font-black tracking-tight text-cyan-200">
               Selected language:{" "}
               <span className="text-cyan-300 underline decoration-cyan-400 decoration-2 underline-offset-4">
                 {selectedLang}
@@ -308,6 +297,7 @@ function Dashboard() {
             </p>
           </div>
         </section>
+
 
       </div>
     </div>

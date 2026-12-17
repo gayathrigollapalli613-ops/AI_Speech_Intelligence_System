@@ -1,4 +1,3 @@
-
 import os
 import tempfile
 import traceback
@@ -252,85 +251,6 @@ def transcribe_sarvam(audio_path: str, language_code: str):
     return final_transcription
 
 
-def transcribe_groq(audio_path: str, language_code: str):
-    """Transcribe audio using Groq Whisper Large v3 Turbo."""
-
-    from groq import Groq
-
-    api_key = os.getenv("GROQ_API_KEY")
-
-    if not api_key:
-        raise ValueError("GROQ_API_KEY is not configured")
-
-    client = Groq(api_key=api_key)
-
-    audio = AudioSegment.from_file(audio_path)
-    audio = audio.set_channels(1).set_frame_rate(16000)
-
-    chunk_duration = 25 * 1000
-    overlap_duration = 1000
-    step = chunk_duration - overlap_duration
-
-    transcriptions = []
-
-    with tempfile.TemporaryDirectory() as temp_dir:
-
-        chunk_number = 1
-
-        for start in range(0, len(audio), step):
-
-            end = min(start + chunk_duration, len(audio))
-            chunk = audio[start:end]
-
-            if len(chunk) == 0:
-                continue
-
-            chunk_path = os.path.join(
-                temp_dir,
-                f"groq_chunk_{chunk_number}.wav"
-            )
-
-            chunk.export(chunk_path, format="wav")
-
-            print(
-                f"Processing Groq chunk {chunk_number}: "
-                f"{start / 1000:.1f}s - {end / 1000:.1f}s"
-            )
-
-            with open(chunk_path, "rb") as audio_file:
-
-                response = client.audio.transcriptions.create(
-                    file=audio_file,
-                    model="whisper-large-v3-turbo",
-                    language=language_code,
-                    response_format="json"
-                )
-
-            transcript = response.text.strip()
-
-            if not transcript:
-                raise ValueError("Groq returned an empty transcription")
-
-            transcriptions.append(transcript)
-
-            print(
-                f"GROQ {language_code} TRANSCRIPT:",
-                repr(transcript)
-            )
-
-            chunk_number += 1
-
-            if end >= len(audio):
-                break
-
-    final_transcription = merge_transcriptions(transcriptions)
-
-    if not final_transcription.strip():
-        raise ValueError("Groq returned no usable transcription")
-
-    return final_transcription
-
-
 def transcribe_local(audio_path: str, selected_language: str):
     """Local transcription using Faster-Whisper and existing fallbacks."""
 
@@ -402,16 +322,11 @@ def transcribe_audio(
     selected_language: str = "auto"
 ):
     """
-    Render:
-        1. Google first for all five languages.
-        2. Sarvam second for Telugu, Tamil and Kannada.
-        3. Groq Whisper as the final cloud fallback.
-
-    Local:
-        Faster-Whisper remains available with its existing logic.
+    Render: Google first, Sarvam fallback for Telugu/Tamil/Kannada.
+    Local: Faster-Whisper remains available.
     """
 
-    # LOCAL MODE: retain existing Faster-Whisper behavior
+    # LOCAL MODE: retain Faster-Whisper
     if USE_LOCAL_WHISPER:
 
         print("Running LOCAL transcription mode")
@@ -438,7 +353,6 @@ def transcribe_audio(
     detected_language = selected_language
     google_language_code = GOOGLE_LANGUAGES[detected_language]
 
-    # FIRST: Google Speech Recognition
     try:
         print(
             f"Trying Google Speech Recognition: "
@@ -460,14 +374,12 @@ def transcribe_audio(
             repr(google_error)
         )
 
-        traceback.print_exc()
-
-        # SECOND: Sarvam for Telugu, Tamil and Kannada
+        # Sarvam is used only for Telugu, Tamil and Kannada.
         if detected_language in SARVAM_LANGUAGES:
 
-            try:
-                print("Trying Sarvam AI fallback")
+            print("Trying Sarvam AI fallback")
 
+            try:
                 transcription = transcribe_sarvam(
                     audio_path,
                     SARVAM_LANGUAGES[detected_language]
@@ -478,67 +390,26 @@ def transcribe_audio(
             except Exception as sarvam_error:
 
                 print(
-                    "Sarvam STT failed:",
+                    "Sarvam STT also failed:",
                     type(sarvam_error).__name__,
                     repr(sarvam_error)
                 )
 
                 traceback.print_exc()
 
-                # THIRD: Groq if Sarvam also fails
-                try:
-                    print("Trying Groq Whisper fallback")
-
-                    transcription = transcribe_groq(
-                        audio_path,
-                        detected_language
-                    )
-
-                    print("Groq Whisper fallback successful")
-
-                except Exception as groq_error:
-
-                    print(
-                        "Groq STT failed:",
-                        type(groq_error).__name__,
-                        repr(groq_error)
-                    )
-
-                    traceback.print_exc()
-
-                    raise RuntimeError(
-                        "Google, Sarvam and Groq transcription failed."
-                    ) from groq_error
+                raise RuntimeError(
+                    "Both Google and Sarvam transcription failed."
+                ) from sarvam_error
 
         else:
-
-            # English and Hindi: Google -> Groq
-            try:
-                print("Trying Groq Whisper fallback")
-
-                transcription = transcribe_groq(
-                    audio_path,
-                    detected_language
-                )
-
-                print("Groq Whisper fallback successful")
-
-            except Exception as groq_error:
-
-                print(
-                    "Groq STT failed:",
-                    type(groq_error).__name__,
-                    repr(groq_error)
-                )
-
-                traceback.print_exc()
-
-                raise RuntimeError(
-                    "Google and Groq transcription failed."
-                ) from groq_error
+            raise RuntimeError(
+                "Google Speech Recognition failed. "
+                "No fallback is configured for this language."
+            ) from google_error
 
     return {
         "detected_language": detected_language,
         "language_probability": None,
         "transcription": transcription
     }
+    

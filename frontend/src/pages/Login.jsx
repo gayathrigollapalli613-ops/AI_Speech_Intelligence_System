@@ -16,6 +16,29 @@ function Login() {
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
 
+  // Convert backend validation errors into readable text
+  const getErrorMessage = (detail, fallback) => {
+    if (Array.isArray(detail)) {
+      return detail
+        .map((item) =>
+          typeof item === "string"
+            ? item
+            : item?.msg || "Invalid input"
+        )
+        .join(", ");
+    }
+
+    if (typeof detail === "string") {
+      return detail;
+    }
+
+    if (detail && typeof detail === "object") {
+      return detail.msg || fallback;
+    }
+
+    return fallback;
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -55,11 +78,12 @@ function Login() {
         navigate("/");
       }
     } catch (err) {
+      const fallback = isRegister
+        ? "Registration failed. Please try again."
+        : "Login failed. Please try again.";
+
       setError(
-        err.response?.data?.detail ||
-        (isRegister
-          ? "Registration failed. Please try again."
-          : "Login failed. Please try again.")
+        getErrorMessage(err.response?.data?.detail, fallback)
       );
     } finally {
       setLoading(false);
